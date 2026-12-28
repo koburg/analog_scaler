@@ -3,14 +3,18 @@
     "step": {
       "user": {
         "title": "Analog Scaler Setup",
-        "description": "Configure analog scaling\n\n{preview}",
+        "description": "Configure analog scaling. For each range limit, select an optional entity to use its state instead of the numeric value.\n\n{preview}",
         "data": {
           "name": "Name",
           "source": "Source Sensor",
           "min_analog": "Min Analog Value",
+          "min_analog_entity": "Min Analog Entity (optional)",
           "max_analog": "Max Analog Value",
+          "max_analog_entity": "Max Analog Entity (optional)",
           "min_limit": "Min Output Value",
+          "min_limit_entity": "Min Output Entity (optional)",
           "max_limit": "Max Output Value",
+          "max_limit_entity": "Max Output Entity (optional)",
           "unit": "Unit (optional)",
           "device_class": "Device Class (optional)",
           "state_class": "State Class (optional)"
@@ -26,13 +30,17 @@
     "step": {
       "init": {
         "title": "Edit Analog Scaler",
-        "description": "Update scaling parameters",
+        "description": "Select an optional entity for any limit to use its state instead of the numeric value. Clear the entity to use the numeric value again.",
         "data": {
           "source": "Source Sensor",
           "min_analog": "Min Analog Value",
+          "min_analog_entity": "Min Analog Entity (optional)",
           "max_analog": "Max Analog Value",
+          "max_analog_entity": "Max Analog Entity (optional)",
           "min_limit": "Min Output Value",
-          "max_limit": "Max Output Value"
+          "min_limit_entity": "Min Output Entity (optional)",
+          "max_limit": "Max Output Value",
+          "max_limit_entity": "Max Output Entity (optional)"
         }
       }
     }

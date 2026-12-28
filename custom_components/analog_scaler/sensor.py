@@ -1,3 +1,5 @@
+import math
+
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
@@ -76,6 +78,10 @@ class AnalogScalerSensor(SensorEntity):
         self._max_analog = data[CONF_MAX_ANALOG]
         self._min_limit = data[CONF_MIN_LIMIT]
         self._max_limit = data[CONF_MAX_LIMIT]
+        self._range_entities = {
+            key: data.get(entity_key)
+            for key, entity_key in RANGE_ENTITY_KEYS.items()
+        }
 
         self._unit = data.get(CONF_UNIT)
         self._device_class = data.get(CONF_DEVICE_CLASS)
@@ -95,7 +101,7 @@ class AnalogScalerSensor(SensorEntity):
         self.async_on_remove(
             async_track_state_change_event(
                 self._hass,
-                [self._source],
+                list({self._source, *filter(None, self._range_entities.values())}),
                 state_listener
             )
         )
@@ -103,9 +109,18 @@ class AnalogScalerSensor(SensorEntity):
         # Første update
         self._update_state()
 
+    def _numeric_state(self, entity_id):
+        state = self._hass.states.get(entity_id)
+        if not state:
+            return None
+        try:
+            value = float(state.state.replace(",", "."))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        return value if math.isfinite(value) else None
+
     def _update_state(self):
         state = self._hass.states.get(self._source)
-
         if not state or state.state in ("unknown", "unavailable", None):
             self._state = None
             return
@@ -120,33 +135,31 @@ class AnalogScalerSensor(SensorEntity):
             )
             self._metadata_initialized = True
 
-        try:
-            # Robust parsing (sensor + helpers)
-            raw_value = state.state
-
-            if isinstance(raw_value, str):
-                raw_value = raw_value.replace(",", ".")  # håndter dansk decimal
-
-            current = float(raw_value)
-
-        except (ValueError, TypeError):
+        current = self._numeric_state(self._source)
+        limits = {}
+        for key in RANGE_DEFAULTS:
+            entity_id = self._range_entities[key]
+            limits[key] = self._numeric_state(entity_id) if entity_id else getattr(self, f"_{key}")
+        if current is None or any(value is None for value in limits.values()):
             self._state = None
             return
 
-        # Scaling
-        try:
-            if (self._max_analog - self._min_analog) == 0:
-                self._state = self._min_limit
-                return
+        min_analog = limits[CONF_MIN_ANALOG]
+        max_analog = limits[CONF_MAX_ANALOG]
+        min_limit = limits[CONF_MIN_LIMIT]
+        max_limit = limits[CONF_MAX_LIMIT]
+        if max_analog == min_analog:
+            self._state = (
+                None
+                if self._range_entities[CONF_MIN_ANALOG] or self._range_entities[CONF_MAX_ANALOG]
+                else min_limit
+            )
+            return
 
-            normalized = (current - self._min_analog) / (self._max_analog - self._min_analog)
-            normalized = max(0.0, min(1.0, normalized))
-
-            scaled = normalized * (self._max_limit - self._min_limit) + self._min_limit
-            self._state = round(scaled, 2)
-
-        except Exception:
-            self._state = None
+        normalized = (current - min_analog) / (max_analog - min_analog)
+        normalized = max(0.0, min(1.0, normalized))
+        scaled = normalized * (max_limit - min_limit) + min_limit
+        self._state = round(scaled, 2) if math.isfinite(scaled) else None
 
     @property
     def native_unit_of_measurement(self):

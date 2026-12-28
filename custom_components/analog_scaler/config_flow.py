@@ -16,6 +16,37 @@ STATE_CLASSES = [
 ]
 
 
+def range_schema(data):
+    schema = {}
+    for key, default in RANGE_DEFAULTS.items():
+        schema[vol.Required(key, default=data.get(key, default))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=-100000, max=100000, step=1 if key in (CONF_MIN_ANALOG, CONF_MAX_ANALOG) else 0.1
+            )
+        )
+        entity_key = RANGE_ENTITY_KEYS[key]
+        entity = data.get(entity_key)
+        schema[vol.Optional(
+            entity_key,
+            description={"suggested_value": entity} if entity else None,
+        )] = selector.EntitySelector()
+    return schema
+
+
+def range_errors(data):
+    for minimum, maximum, error in (
+        (CONF_MIN_ANALOG, CONF_MAX_ANALOG, "analog_range_invalid"),
+        (CONF_MIN_LIMIT, CONF_MAX_LIMIT, "output_range_invalid"),
+    ):
+        if (
+            not data.get(RANGE_ENTITY_KEYS[minimum])
+            and not data.get(RANGE_ENTITY_KEYS[maximum])
+            and data[minimum] == data[maximum]
+        ):
+            return {"base": error}
+    return {}
+
+
 class AnalogScalerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
@@ -24,10 +55,7 @@ class AnalogScalerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input is not None:
-            if user_input[CONF_MAX_ANALOG] == user_input[CONF_MIN_ANALOG]:
-                errors["base"] = "analog_range_invalid"
-            elif user_input[CONF_MAX_LIMIT] == user_input[CONF_MIN_LIMIT]:
-                errors["base"] = "output_range_invalid"
+            errors = range_errors(user_input)
 
             if not errors:
                 return self.async_create_entry(
@@ -52,21 +80,7 @@ class AnalogScalerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             ),
 
-            vol.Required(CONF_MIN_ANALOG, default=0): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=1)
-            ),
-
-            vol.Required(CONF_MAX_ANALOG, default=27648): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=1)
-            ),
-
-            vol.Required(CONF_MIN_LIMIT, default=0.0): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=0.1)
-            ),
-
-            vol.Required(CONF_MAX_LIMIT, default=100.0): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=0.1)
-            ),
+            **range_schema(user_input or {}),
 
             vol.Optional(CONF_UNIT): selector.TextSelector(),
 
@@ -84,24 +98,17 @@ class AnalogScalerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if not user_input:
             return {"preview": "Indtast værdier for preview"}
 
-        try:
-            current = 12345  # demo værdi (kan senere gøres dynamisk)
-            min_a = user_input.get(CONF_MIN_ANALOG, 0)
-            max_a = user_input.get(CONF_MAX_ANALOG, 1)
-            min_l = user_input.get(CONF_MIN_LIMIT, 0)
-            max_l = user_input.get(CONF_MAX_LIMIT, 1)
-
-            if max_a == min_a:
-                return {"preview": "Ugyldigt range"}
-
-            norm = (current - min_a) / (max_a - min_a)
-            norm = max(0.0, min(1.0, norm))
-            scaled = norm * (max_l - min_l) + min_l
-
-            return {"preview": f"Eksempel: {current} → {round(scaled,2)}"}
-
-        except Exception:
-            return {"preview": "Preview fejl"}
+        if any(user_input.get(key) for key in RANGE_ENTITY_KEYS.values()):
+            return {"preview": "Preview er ikke tilgængeligt med dynamiske grænser"}
+        current = 12345
+        min_a = user_input.get(CONF_MIN_ANALOG, 0)
+        max_a = user_input.get(CONF_MAX_ANALOG, 1)
+        min_l = user_input.get(CONF_MIN_LIMIT, 0)
+        max_l = user_input.get(CONF_MAX_LIMIT, 1)
+        if max_a == min_a:
+            return {"preview": "Ugyldigt range"}
+        norm = max(0.0, min(1.0, (current - min_a) / (max_a - min_a)))
+        return {"preview": f"Eksempel: {current} → {round(norm * (max_l - min_l) + min_l, 2)}"}
 
     @staticmethod
     def async_get_options_flow(entry):
@@ -114,15 +121,15 @@ class AnalogScalerOptionsFlow(config_entries.OptionsFlow):
         self._entry = entry
 
     async def async_step_init(self, user_input=None):
-        errors = {}
-
         if user_input is not None:
+            # Explicitly clear any entity stored in the original entry data.
+            for key in RANGE_ENTITY_KEYS.values():
+                user_input.setdefault(key, None)
             return self.async_create_entry(title="", data=user_input)
 
         return self.async_show_form(
             step_id="init",
             data_schema=self._get_schema(),
-            errors=errors
         )
 
     def _get_schema(self):
@@ -134,17 +141,6 @@ class AnalogScalerOptionsFlow(config_entries.OptionsFlow):
                     domain=["sensor", "input_number", "number"]
                 )
             ),
-            vol.Optional(CONF_MIN_ANALOG, default=data.get(CONF_MIN_ANALOG)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=1)
-            ),
-            vol.Optional(CONF_MAX_ANALOG, default=data.get(CONF_MAX_ANALOG)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=1)
-            ),
-            vol.Optional(CONF_MIN_LIMIT, default=data.get(CONF_MIN_LIMIT)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=0.1)
-            ),
-            vol.Optional(CONF_MAX_LIMIT, default=data.get(CONF_MAX_LIMIT)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=-100000, max=100000, step=0.1)
-            ),
+            **range_schema(data),
         })
         
